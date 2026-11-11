@@ -2,6 +2,7 @@ import os
 import pyvista as pv
 import pyvistaqt as pvqt
 import numpy as np
+import trimesh
 import math
 import csv
 import tkinter as tk
@@ -227,34 +228,10 @@ right_leg = pv.Cylinder(center=(0, BODY_WIDTH/2 - LEG_RADIUS, LEG_LENGTH/2), dir
 
 #feet -> half cylinders with spheres at each end
 
-
-# 2. Racket Geometry (Built once, moved every frame)
-
-# Handle: axis along +X with base at origin, end at x = HANDLE_LENGTH
-handle = pv.Cylinder(center=(RACKET_HANDLE_LENGTH/2, 0, 0), 
-                     direction=(1, 0, 0), 
-                     radius=0.0175, # avg circumference of handle is 0.11cm so radius should be 0.0175
-                     height=RACKET_HANDLE_LENGTH)
-
-# Head of racket: disc centered at origin first, rotate, then move handle to end
-head_rim = pv.Cylinder(center=(RACKET_HANDLE_LENGTH + RACKET_HEAD_RADIUS, 0, 0), 
-                       direction=(0, 0, 1), 
-                       radius=RACKET_HEAD_RADIUS, 
-                       height=0.03, 
-                       resolution=32).triangulate()
-head_rim.rotate_x(90) # so now it's in the XY plane
-racket = handle + head_rim
-
-# Calculate the bounding box center and shift everything by that amount
-bbox = racket.bounds
-bbox_center_x = (bbox[0] + bbox[1]) / 2  # min x and max x
-racket.translate([-bbox_center_x, 0, 0])
-# Now bbox center is at x = 0 (the handle base)
-
-# 3. Joint Markers
-shoulder_sphere = pv.Sphere(radius=0.05)
-elbow_sphere = pv.Sphere(radius=0.05)
-wrist_sphere = pv.Sphere(radius=0.05)
+# 2. Joint Markers
+shoulder_sphere = pv.Sphere(radius=0.02)
+elbow_sphere = pv.Sphere(radius=0.02)
+wrist_sphere = pv.Sphere(radius=0.02)
 
 # --- Animation Logic ---
 
@@ -310,9 +287,6 @@ plotter = pvqt.BackgroundPlotter()
 plotter.set_background("grey", top='white')
 plotter.window_size = (1200, 800) # Set window size
 
-# Add floor
-plotter.add_floor()
-
 # Add Meshes 
 # Arms
 plotter.add_mesh(upper_line, color="black", line_width=10, name="UpperArm")
@@ -329,12 +303,25 @@ plotter.add_mesh(right_leg, color="black", line_width=10, name="Rightleg")
 
 
 # Add Markers
-shoulder_actor = plotter.add_mesh(shoulder_sphere, color="red", name="Shoulder")
-elbow_actor = plotter.add_mesh(elbow_sphere, color="blue", name="Elbow")
-wrist_actor = plotter.add_mesh(wrist_sphere, color="green", name="Wrist")
+shoulder_actor = plotter.add_mesh(shoulder_sphere, color="white", name="Shoulder")
+elbow_actor = plotter.add_mesh(elbow_sphere, color="white", name="Elbow")
+wrist_actor = plotter.add_mesh(wrist_sphere, color="white", name="Wrist")
 
 # Add Racket
-racket_actor = plotter.add_mesh(racket, color='royalblue', smooth_shading=True, name="Racket")
+# Racket Geometry (Loaded from model found on Sketchfab
+racket_mesh = pv.get_reader(r"tennisracket_model4k.glb").read().combine().extract_surface()
+racket_mesh.rotate_x(90, inplace=True)   # glTF Y-up -> this is Z-up
+b = racket_mesh.bounds
+s = RACKET_LENGTH / (b[1] - b[0])
+racket_mesh.scale(s, inplace=True)
+racket_mesh.translate([-b[0]*s, -(b[2]+b[3])/2*s, -(b[4]+b[5])/2*s], inplace=True)
+racket_actor = plotter.add_mesh(racket_mesh, smooth_shading=True, name="Racket")
+scene = trimesh.load(r"tennisracket_model4k.glb", force='scene')
+
+# Add floor
+# Custom plane, 10 units wide/deep, at z=0
+plane = pv.Plane(center=(0, 0, 0), i_size=5, j_size=5)
+plotter.add_mesh(plane, color='grey', lighting=True)
 
 # --- Animation Loop ---
 frame_index = 0
@@ -366,9 +353,9 @@ def update_scene():
     forearm_line.points[1] = wrist_pos
     
     # Update Markers
-    place_actor(shoulder_actor, SHOULDER_POS)
-    place_actor(elbow_actor, elbow_pos)
-    place_actor(wrist_actor, wrist_pos)
+    place_actor(shoulder_actor, SHOULDER_POS, q_racket)
+    place_actor(elbow_actor, elbow_pos, q_racket)
+    place_actor(wrist_actor, wrist_pos, q_racket)
     
     # Update Racket Position
     place_actor(racket_actor, wrist_pos, q_racket)
