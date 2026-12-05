@@ -10,6 +10,11 @@ from tkinter import filedialog
 import vtk
 import sys
 from qtpy.QtWidgets import QApplication
+from sensor_stream import SensorHub
+
+# Start sensor hub to allow interfacing with sensor_stream
+hub = SensorHub()
+hub.start()
 
 ## -- File functions --
 
@@ -24,26 +29,27 @@ def select_file():
     if file_path:
         return file_path
 
+#RETIRED live now
 # --- Data Loading ---
-def load_quat_csv(path):
-    """Load BNO055 w,x,y,z CSV -> list of normalized world quaternions."""
-    out = []
-    with open(path, 'r') as f:
-        reader = csv.reader(f, delimiter=",")
-        header = next(reader, None)          # skip 'wW,wX,wY,wZ' header!
-        for i, row in enumerate(reader):
-            if not row or len(row) < 4:
-                continue                      # handles your blank lines
-            try:
-                q = np.array([float(v) for v in row[:4]])
-            except ValueError:
-                print(f"bad data at row {i+2}: {row}")
-                continue
-            n = np.linalg.norm(q)
-            if n < 1e-6:
-                continue
-            out.append(q / n)
-    return out
+# def load_quat_csv(path):
+#     """Load BNO055 w,x,y,z CSV -> list of normalized world quaternions."""
+#     out = []
+#     with open(path, 'r') as f:
+#         reader = csv.reader(f, delimiter=",")
+#         header = next(reader, None)          # skip 'wW,wX,wY,wZ' header!
+#         for i, row in enumerate(reader):
+#             if not row or len(row) < 4:
+#                 continue                      # handles blank lines
+#             try:
+#                 q = np.array([float(v) for v in row[:4]])
+#             except ValueError:
+#                 print(f"bad data at row {i+2}: {row}")
+#                 continue
+#             n = np.linalg.norm(q)
+#             if n < 1e-6:
+#                 continue
+#             out.append(q / n)
+#     return out
 
 
 # ---------- Quaternion math (numpy only, no scipy dependency) ----------
@@ -133,7 +139,7 @@ def q_to_matrix(q):
 
 def place_actor(actor, pos, q_rot=None):
     if q_rot is None:
-        return
+        q_rot = np.array([1.0, 0.0, 0.0, 0.0])   # identity: translate only
 
     w = float(q_rot[0])
     v = np.asarray(q_rot[1:], dtype=float)
@@ -151,33 +157,35 @@ def place_actor(actor, pos, q_rot=None):
 
 
 # -- Code: Load data, create geometry, define animation logic, display everything
-# Load Quaternion Data
-print("Select Shoulder CSV...")
-# shoulder_file = select_file()
-shoulder_file = r"C:\Users\storm\Documents\Python\H-stem\test_shoulder.csv"
-shoulder_quats_list = load_quat_csv(shoulder_file)
 
-print("Select Elbow CSV...")
-# elbow_file = select_file()
-elbow_file = r"C:\Users\storm\Documents\Python\H-stem\test_elbow.csv"
-elbow_quats_list = load_quat_csv(elbow_file)
+# OLD Load Quaternion Data from csv files 
+# print("Select Shoulder CSV...")
+# # shoulder_file = select_file()
+# shoulder_file = r"C:\Users\storm\Documents\Python\H-stem\test_shoulder.csv"
+# shoulder_quats_list = load_quat_csv(shoulder_file)
 
-print("Select Wrist CSV...")
-# wrist_file = select_file()
-wrist_file = r"C:\Users\storm\Documents\Python\H-stem\test_wrist.csv"
-wrist_quats_list = load_quat_csv(wrist_file)
+# print("Select Elbow CSV...")
+# # elbow_file = select_file()
+# elbow_file = r"C:\Users\storm\Documents\Python\H-stem\test_elbow.csv"
+# elbow_quats_list = load_quat_csv(elbow_file)
 
-# Check if data loaded!
-if not (shoulder_quats_list and elbow_quats_list and wrist_quats_list):
-    raise ValueError("Not enough data loaded. Please select valid CSV files.")
+# print("Select Wrist CSV...")
+# # wrist_file = select_file()
+# wrist_file = r"C:\Users\storm\Documents\Python\H-stem\test_wrist.csv"
+# wrist_quats_list = load_quat_csv(wrist_file)
 
+# # Check if data loaded!
+# if not (shoulder_quats_list and elbow_quats_list and wrist_quats_list):
+#     raise ValueError("Not enough data loaded. Please select valid CSV files.")
+
+#RETIRED
 # Combine frames into list (WARN if not all same length for each data file)
-lens = [len(shoulder_quats_list), len(elbow_quats_list), len(wrist_quats_list)]
-print(f"INFO: sample counts S/E/W = {lens}")
-if len(set(lens)) != 1:
-    print(f"WARN: unequal lengths; truncating all to {min(lens)} frames")
-frames = list(zip(shoulder_quats_list, elbow_quats_list, wrist_quats_list))
-num_frames = len(frames)
+# lens = [len(shoulder_quats_list), len(elbow_quats_list), len(wrist_quats_list)]
+# print(f"INFO: sample counts S/E/W = {lens}")
+# if len(set(lens)) != 1:
+#     print(f"WARN: unequal lengths; truncating all to {min(lens)} frames")
+# frames = list(zip(shoulder_quats_list, elbow_quats_list, wrist_quats_list))
+# num_frames = len(frames)
 
 # --- Geometry Creation ---
 
@@ -195,43 +203,90 @@ RACKET_HEAD_RADIUS = 0.12
 BODY_WIDTH = 0.29
 BODY_LENGTH = 0.42 # men/w 0.457/0.4 (hip to neck) (from c7 vertebra to bottom of the neck)
 HEAD_RADIUS = 0.11 # head chin to top: men/w 0.231/0.218 (I took 0.22/2 = 0.11 for radius)
-SHOULDER_HEIGHT = 1.22 # average shoulder height of male/female: 1.24 m to 1.445 m/1.24 m to 1.33 m
-NECK_LENGTH = 0.05 # gap between shoulder (top of body) and head
+SHOULDER_HEIGHT = 1.20 # average shoulder height of male/female: 1.24 m to 1.445 m/1.24 m to 1.33 m
 
 #Legs
 LEG_LENGTH = 0.8 #hip to floor: 0.83/0.79 m/w
 LEG_RADIUS = 0.06 # (REDUCED) 0.08 is for a thigh circumference of 0.5m
 
 # Fixed shoulder position (above Origin (+z))
-SHOULDER_POS = np.array([0, -BODY_WIDTH/2, SHOULDER_HEIGHT]) 
+SHOULDER_POS = np.array([0, -BODY_WIDTH/2 - 0.02, SHOULDER_HEIGHT]) 
 
-# misc element constants Body bottom to top
-BODY_SPHERE_R = BODY_LENGTH/3
-BODY_CYLINDER_L = (2*BODY_LENGTH)/3
-BODY_CONE_L = NECK_LENGTH #Neck
+# ---------- Colors ----------
+SKIN  = "#f4c9a0"
+SHIRT = "white"
+PANTS = "#2f4b8f"
+HAIR  = "#4a2e1b"
+SHOES = "white"
+
+RES = 64  # smoothness of spheres/cylinders
+
+def capsule_parts(x, y, z_bottom, z_top, r):
+    """Vertical cylinder with rounded ends. z_bottom/z_top are the extreme points."""
+    zb, zt = z_bottom + r, z_top - r
+    return [
+        pv.Cylinder(center=(x, y, (zb + zt) / 2), direction=(0, 0, 1),
+                    radius=r, height=zt - zb, resolution=RES, capping=False),
+        pv.Sphere(radius=r, center=(x, y, zb), theta_resolution=RES, phi_resolution=RES),
+        pv.Sphere(radius=r, center=(x, y, zt), theta_resolution=RES, phi_resolution=RES),
+    ]
+
+TORSO_TOP = SHOULDER_HEIGHT + 0.08
+HEAD_Z = TORSO_TOP + HEAD_RADIUS - 0.04      # head sits right on the torso, no neck
+head_center = np.array([0.0, 0.0, HEAD_Z])
+
+parts = []   # list of (mesh, color)
+
+# Torso
+parts += [(m, SHIRT) for m in capsule_parts(0, 0, LEG_LENGTH, TORSO_TOP, BODY_WIDTH / 2)]
+
+# Legs + feet (feet point +X, the direction he's facing)
+hip_y = BODY_WIDTH / 2 - LEG_RADIUS
+for y in (-hip_y, hip_y):
+    parts += [(m, PANTS) for m in capsule_parts(0, y, 0.04, LEG_LENGTH + 0.1, LEG_RADIUS)]
+    #feet -> ellipsoids
+    foot = pv.ParametricEllipsoid(xradius=0.12, yradius=LEG_RADIUS * 1.1, zradius=0.045)
+    foot.translate((0.04, y, 0.045), inplace=True)
+    parts.append((foot, SHOES))
+
+# Head
+parts.append((pv.Sphere(radius=HEAD_RADIUS, center=head_center,
+                        theta_resolution=RES, phi_resolution=RES), SKIN))
+
+# Eyes (on the +X side of the head)
+for az in (-22, 22):
+    a = np.radians(az)
+    eye = pv.ParametricEllipsoid(xradius=0.008, yradius=0.012, zradius=0.022)
+    eye.translate(head_center + HEAD_RADIUS * 0.99 * np.array([np.cos(a), np.sin(a), 0.02]),
+                  inplace=True)
+    parts.append((eye, "black"))
+
+# Hair: a slightly bigger, open-bottomed sphere cap. Lower end_phi = higher hairline
+hair = pv.Sphere(radius=HEAD_RADIUS * 1.06, center=head_center + np.array([-0.012, 0, 0.012]),
+                 end_phi=75, theta_resolution=RES, phi_resolution=RES)
+parts.append((hair, HAIR))
+
+# Joint markers (same color as the arms so the limbs look like one smooth piece)
+shoulder_sphere = pv.Sphere(radius=0.038, theta_resolution=RES, phi_resolution=RES)
+elbow_sphere    = pv.Sphere(radius=0.032, theta_resolution=RES, phi_resolution=RES)
+wrist_sphere    = pv.Sphere(radius=0.040, theta_resolution=RES, phi_resolution=RES)  # the "hand"
+#Left arm
+Lshoulder_sphere = pv.Sphere(radius=0.038, theta_resolution=RES, phi_resolution=RES)
+Lelbow_sphere    = pv.Sphere(radius=0.032, theta_resolution=RES, phi_resolution=RES)
+Lwrist_sphere    = pv.Sphere(radius=0.040, theta_resolution=RES, phi_resolution=RES)  # the "hand"
 
 # 1. Figure (Lines + Shapes)
-upper_line = pv.Line(SHOULDER_POS, SHOULDER_POS + np.array([UPPER_ARM_LENGTH, 0, 0]))
-forearm_line = pv.Line(SHOULDER_POS, SHOULDER_POS + np.array([FOREARM_LENGTH, 0, 0]))
-
-# Body -> sphere + cylinder 
-body_sphere = pv.Sphere(radius=BODY_SPHERE_R, center = (0, 0, LEG_LENGTH + BODY_SPHERE_R))
-body_cylinder = pv.Cylinder(center=(0, 0, LEG_LENGTH + BODY_SPHERE_R + BODY_CYLINDER_L/2), direction = (0, 0, 1), radius=BODY_WIDTH/2, height=BODY_CYLINDER_L)
-
-# Neck & Head-> cone with flat top for head (sphere) to sit on
-body_cone = pv.Cone(center=(0, 0, LEG_LENGTH + BODY_SPHERE_R + BODY_CYLINDER_L + BODY_CONE_L/2), direction = (0, 0, 1), radius=BODY_WIDTH/2, height=BODY_CONE_L)
-head = pv.Sphere(radius=HEAD_RADIUS, center = (0, 0, SHOULDER_HEIGHT + HEAD_RADIUS))
+# Arms -> line + tube
+ARM_RADIUS = 0.03
+upper_arm = pv.Line((0, 0, 0), (UPPER_ARM_LENGTH, 0, 0)).tube(radius=ARM_RADIUS, n_sides=32, capping=True)
+forearm   = pv.Line((0, 0, 0), (FOREARM_LENGTH, 0, 0)).tube(radius=ARM_RADIUS * 0.8, n_sides=32, capping=True)
+#Left arm
+Lupper_arm = pv.Line((0, 0, 0), (UPPER_ARM_LENGTH, 0, 0)).tube(radius=ARM_RADIUS, n_sides=32, capping=True)
+Lforearm   = pv.Line((0, 0, 0), (FOREARM_LENGTH, 0, 0)).tube(radius=ARM_RADIUS * 0.8, n_sides=32, capping=True)
 
 # Legs -> Cylinders Center (0, y, z) y should be end of torso (add spheres at knees?) 
-left_leg = pv.Cylinder(center=(0, -BODY_WIDTH/2 + LEG_RADIUS, LEG_LENGTH/2), direction = (0, 0, 1), radius=LEG_RADIUS, height=LEG_LENGTH)  
-right_leg = pv.Cylinder(center=(0, BODY_WIDTH/2 - LEG_RADIUS, LEG_LENGTH/2), direction = (0, 0, 1), radius=LEG_RADIUS, height=LEG_LENGTH) 
-
-#feet -> half cylinders with spheres at each end
-
-# 2. Joint Markers
-shoulder_sphere = pv.Sphere(radius=0.02)
-elbow_sphere = pv.Sphere(radius=0.02)
-wrist_sphere = pv.Sphere(radius=0.02)
+# left_leg = pv.Cylinder(center=(0, -BODY_WIDTH/2 + LEG_RADIUS, LEG_LENGTH/2), direction = (0, 0, 1), radius=LEG_RADIUS, height=LEG_LENGTH)  
+# right_leg = pv.Cylinder(center=(0, BODY_WIDTH/2 - LEG_RADIUS, LEG_LENGTH/2), direction = (0, 0, 1), radius=LEG_RADIUS, height=LEG_LENGTH) 
 
 # --- Animation Logic ---
 
@@ -239,31 +294,43 @@ REST_DIR = np.array([1.0, 0.0, 0.0])   # limb points +X when unrotated
 
 # Compute positions from quaternions
 def compute_positions(q_shoulder, q_elbow, q_wrist):
-    """
-    q_shoulder : upper-arm orientation in world frame
-    q_elbow    : forearm orientation relative to upper arm  (see note below)
-    q_wrist    : racket orientation relative to forearm
-    """
-    elbow_pos  = SHOULDER_POS + UPPER_ARM_LENGTH  * q_rotate(q_shoulder, REST_DIR)
+    """Each argument is that segment's world orientation (no chaining needed)."""
+    elbow_pos  = SHOULDER_POS + UPPER_ARM_LENGTH * q_rotate(q_shoulder,  REST_DIR)
+    wrist_pos  = elbow_pos    + FOREARM_LENGTH   * q_rotate(q_elbow,   REST_DIR)
+    racket_end = wrist_pos    + RACKET_LENGTH    * q_rotate(q_wrist, REST_DIR)
+    return elbow_pos, wrist_pos, racket_end, q_wrist
 
-    q_forearm  = q_mul(q_shoulder, q_elbow)       # compose parent -> child
-    wrist_pos  = elbow_pos + FOREARM_LENGTH * q_rotate(q_forearm, REST_DIR)
+# Orientation of each segment during the first 30 reference samples.
+# Each quaternion rotates the model's rest frame (+X along the limb) into that pose.
+# MUST have starting pose be: arm and racket hanging straight down (+90° about Y takes +X to -Z).
+IDENTITY = np.array([1.0, 0.0, 0.0, 0.0])
+POSE = {
+    'shoulder': IDENTITY,
+    'elbow':    IDENTITY,
+    'wrist':    IDENTITY,
+}
 
-    q_racket   = q_mul(q_forearm, q_wrist)        # full racket attitude
-    racket_end = wrist_pos + RACKET_LENGTH * q_rotate(q_racket, REST_DIR)
-
-    return elbow_pos, wrist_pos, racket_end, q_racket
-
-# Reference pose functions: Create and apply reference functions 
 def apply_reference(frames, refs):
-    """Convert absolute world quats -> rest-frame + relative chain."""
+    """Absolute sensor quats -> segment orientations, starting from POSE."""
+    names = ('shoulder', 'elbow', 'wrist')
+    return [tuple(q_normalize(q_mul(q_mul(q, q_conj(refs[n])), POSE[n]))
+                  for q, n in zip(f, names))
+            for f in frames]
+
+# Rotation from the sensors' world frame (compass heading) to your scene's +X-forward frame.
+# Start at 0, then tune if swings go sideways.
+WORLD_YAW = 0.0
+Q_YAW = quat_from_euler(0, 0, WORLD_YAW)
+NAMES = ('shoulder', 'elbow', 'wrist')
+
+#Single fram version for live visualization
+def apply_reference_one(raw, refs):
     out = []
-    for qs, qe, qw in frames:
-        s_rel = q_mul(q_conj(refs['shoulder']), qs)
-        e_rel = q_mul(q_conj(qs), qe)      # pure elbow flexion
-        w_rel = q_mul(q_conj(qe), qw)      # pure wrist motion
-        out.append((s_rel, e_rel, w_rel))
-    return out
+    for q, n in zip(raw, NAMES):
+        d = q_mul(q, q_conj(refs[n]))                    # world-frame change since the reference
+        d = q_mul(q_mul(Q_YAW, d), q_conj(Q_YAW))        # re-express in scene frame
+        out.append(q_normalize(q_mul(d, POSE[n])))
+    return tuple(out)
 
 def capture_reference(frames, n=30):
     """Mean of first n samples, hemisphere-aligned."""
@@ -277,35 +344,45 @@ def capture_reference(frames, n=30):
     return refs
 
 # Run reference functions
-refs = capture_reference(frames)
-frames = apply_reference(frames, refs)
-print("INFO: reference captured from first", len(frames[:30]), "samples")
+# refs = capture_reference(frames)
+# frames = apply_reference(frames, refs)
+# print("INFO: reference captured from first", len(frames[:30]), "samples")
 
 # --- Setup PyVista ---
 plotter = pvqt.BackgroundPlotter()
-## Set background
-plotter.set_background("grey", top='white')
 plotter.window_size = (1200, 800) # Set window size
 
 # Add Meshes 
-# Arms
-plotter.add_mesh(upper_line, color="black", line_width=10, name="UpperArm")
-plotter.add_mesh(forearm_line, color="black", line_width=10, name="Forearm")
+# Static body parts
+for mesh, color in parts:
+    plotter.add_mesh(mesh, color=color, smooth_shading=True)
 
-#Body
-plotter.add_mesh(body_sphere, color="white", name="Bodysphere")
-plotter.add_mesh(body_cylinder, color="orange", name="Bodycylinder")
-plotter.add_mesh(body_cone, color="orange", name="Bodycone")
-plotter.add_mesh(head, color="brown", name="Head")
+# Right arm (animated)
+upper_arm_actor = plotter.add_mesh(upper_arm, color="black", smooth_shading=True, name="R_UpperArm")
+forearm_actor   = plotter.add_mesh(forearm,   color="black", smooth_shading=True, name="R_Forearm")
+shoulder_actor  = plotter.add_mesh(shoulder_sphere, color="white", smooth_shading=True, name="R_Shoulder")
+elbow_actor     = plotter.add_mesh(elbow_sphere,    color="white", smooth_shading=True, name="R_Elbow")
+wrist_actor     = plotter.add_mesh(wrist_sphere,    color="white", smooth_shading=True, name="R_Wrist")
 
-plotter.add_mesh(left_leg, color="black", line_width=10, name="Leftleg")
-plotter.add_mesh(right_leg, color="black", line_width=10, name="Rightleg")
+# Left arm (static, hanging at his side)
+Lupper_arm_actor = plotter.add_mesh(Lupper_arm, color="black", smooth_shading=True, name="L_UpperArm")
+Lforearm_actor   = plotter.add_mesh(Lforearm,   color="black", smooth_shading=True, name="L_Forearm")
+Lshoulder_actor  = plotter.add_mesh(Lshoulder_sphere, color="white", smooth_shading=True, name="L_Shoulder")
+Lelbow_actor     = plotter.add_mesh(Lelbow_sphere,    color="white", smooth_shading=True, name="L_Elbow")
+Lwrist_actor     = plotter.add_mesh(Lwrist_sphere,    color="white", smooth_shading=True, name="L_Wrist")
+# Left arm pose: hanging straight down.
+# +90° about Y takes +X to -Z (same convention as your POSE comment).
+LEFT_SHOULDER_POS = np.array([0, BODY_WIDTH/2 + 0.02, SHOULDER_HEIGHT])   # mirror of the right shoulder (+Y is his left)
+Q_DOWN = np.array([np.cos(np.pi/4), 0.0, np.sin(np.pi/4), 0.0])
 
+L_ELBOW_POS = LEFT_SHOULDER_POS + UPPER_ARM_LENGTH * q_rotate(Q_DOWN, REST_DIR)
+L_WRIST_POS = L_ELBOW_POS       + FOREARM_LENGTH   * q_rotate(Q_DOWN, REST_DIR)
 
-# Add Markers
-shoulder_actor = plotter.add_mesh(shoulder_sphere, color="white", name="Shoulder")
-elbow_actor = plotter.add_mesh(elbow_sphere, color="white", name="Elbow")
-wrist_actor = plotter.add_mesh(wrist_sphere, color="white", name="Wrist")
+place_actor(Lupper_arm_actor, LEFT_SHOULDER_POS, Q_DOWN)
+place_actor(Lforearm_actor,   L_ELBOW_POS,       Q_DOWN)
+place_actor(Lshoulder_actor,  LEFT_SHOULDER_POS, None)
+place_actor(Lelbow_actor,     L_ELBOW_POS,       None)
+place_actor(Lwrist_actor,     L_WRIST_POS,       None)
 
 # Add Racket
 # Racket Geometry (Loaded from model found on Sketchfab
@@ -318,55 +395,127 @@ racket_mesh.translate([-b[0]*s, -(b[2]+b[3])/2*s, -(b[4]+b[5])/2*s], inplace=Tru
 racket_actor = plotter.add_mesh(racket_mesh, smooth_shading=True, name="Racket")
 scene = trimesh.load(r"tennisracket_model4k.glb", force='scene')
 
-# Add floor
-# Custom plane, 10 units wide/deep, at z=0
-plane = pv.Plane(center=(0, 0, 0), i_size=5, j_size=5)
-plotter.add_mesh(plane, color='grey', lighting=True)
+# ---------- Tennis court ----------
+# Real dimensions (m). Avatar stands at the origin facing +X, just behind the baseline.
+COURT_LEN, DOUBLES_W, SINGLES_W = 23.77, 10.97, 8.23
+SERVICE_DIST = 6.40                      # service line to net
+BASELINE_X = 0.6                         # near baseline sits just in front of the avatar
+FAR_X = BASELINE_X + COURT_LEN
+NET_X = BASELINE_X + COURT_LEN / 2
+LINE_W = 0.05
+
+def flat_rect(x0, x1, y0, y1, z):
+    return pv.Plane(center=((x0 + x1) / 2, (y0 + y1) / 2, z), direction=(0, 0, 1),
+                    i_size=abs(x1 - x0), j_size=abs(y1 - y0))
+
+# Ground (green surround), court surface (blue), then white lines on top.
+# Small z offsets keep the layers from flickering into each other.
+plotter.add_mesh(flat_rect(-30, 60, -30, 30, 0.000), color="#3f7d4e")
+plotter.add_mesh(flat_rect(BASELINE_X - 5, FAR_X + 5, -DOUBLES_W/2 - 3, DOUBLES_W/2 + 3, 0.004), color="#2f6fb0")
+
+line_meshes = []
+def line(x0, x1, y0, y1):
+    line_meshes.append(flat_rect(x0, x1, y0, y1, 0.008))
+
+hw, sw, h = DOUBLES_W / 2, SINGLES_W / 2, LINE_W / 2
+line(BASELINE_X - h, BASELINE_X + h, -hw, hw)            # near baseline
+line(FAR_X - h, FAR_X + h, -hw, hw)                      # far baseline
+for y in (-hw, hw, -sw, sw):                             # doubles + singles sidelines
+    line(BASELINE_X, FAR_X, y - h, y + h)
+for x in (NET_X - SERVICE_DIST, NET_X + SERVICE_DIST):   # service lines
+    line(x - h, x + h, -sw, sw)
+line(NET_X - SERVICE_DIST, NET_X + SERVICE_DIST, -h, h)  # center service line
+
+plotter.add_mesh(pv.merge(line_meshes), color="white")
+
+# Net + posts
+NET_H, POST_Y = 0.99, DOUBLES_W / 2 + 0.91
+plotter.add_mesh(pv.Box(bounds=(NET_X - 0.01, NET_X + 0.01, -POST_Y, POST_Y, 0.05, NET_H)),
+                 color="#dddddd", opacity=0.55)
+plotter.add_mesh(pv.Box(bounds=(NET_X - 0.015, NET_X + 0.015, -POST_Y, POST_Y, NET_H - 0.06, NET_H)),
+                 color="white")                           # white top tape
+for y in (-POST_Y, POST_Y):
+    plotter.add_mesh(pv.Cylinder(center=(NET_X, y, 0.55), direction=(0, 0, 1),
+                                 radius=0.04, height=1.1, resolution=32), color="#333333")
+
+# Sky gradient (bottom color first, then top)
+plotter.set_background("#dff1ff", top="#4d94e0")
+
+refs = None
+capture_buf = None
+recording = False
+tick = 0
+
+## function to start data capture
+def start_capture():
+    global capture_buf
+    capture_buf = []
+    print("INFO: capturing reference, hold the start pose...")
+
+# function to start recording
+def toggle_record():
+    global recording
+    if not recording:
+        hub.start_recording(); recording = True
+        print("INFO: recording...")
+    else:
+        hub.stop_and_save(); recording = False
+
+# using g and l you can caption and record
+plotter.add_key_event('g', start_capture)    # "go": capture the reference pose
+plotter.add_key_event('l', toggle_record)    # "log": start/stop recording
 
 # --- Animation Loop ---
 frame_index = 0
 interpolation_index = 0
 
 def update_scene():
-    global frame_index, interpolation_index
+    global refs, capture_buf, tick
+    tick += 1
+    if tick % 30 == 0:
+        plotter.add_text(hub.status_text() + ("\nREC" if recording else ""),
+                         position='upper_left', font_size=9, name="status")
 
-    # if frame_index == 0:  # debug only print first frame
-    #     elbow_pos, wrist_pos, racket_end, q_racket = compute_positions(frames[0][0], frames[0][1], frames[0][2])
-    #     print("ELBOW:", elbow_pos)
-    #     print("WRIST:", wrist_pos)
-    #     print("RACKET_END:", racket_end)
-    #     print("RACKET_Q:", q_racket)
+    raw = hub.get_latest()
+    if raw is None:
+        return                                   # wait until all 3 sensors are live
 
-    # Get current frame angles
-    s_ang, e_ang, w_ang = frames[frame_index]
-    
-    # Compute positions
+    if capture_buf is not None:
+        capture_buf.append(raw)
+        if len(capture_buf) >= 30:
+            refs = capture_reference(capture_buf, n=30)
+            capture_buf = None
+            print("INFO: reference captured")
+
+    # Before the first capture, show the arm in the start pose
+    s_ang, e_ang, w_ang = apply_reference_one(raw, refs) if refs else (IDENTITY,)*3
+
     elbow_pos, wrist_pos, racket_end, q_racket = compute_positions(s_ang, e_ang, w_ang)
     
     # Update Line Geometry (Vertices)
-    # Upper Arm: Shoulder -> Elbow
-    upper_line.points[0] = SHOULDER_POS
-    upper_line.points[1] = elbow_pos
-    
-    # Forearm: Elbow -> Wrist
-    forearm_line.points[0] = elbow_pos
-    forearm_line.points[1] = wrist_pos
+    # Upper Arm and Forearm Shoulder
+    place_actor(upper_arm_actor, SHOULDER_POS, s_ang)
+    place_actor(forearm_actor,   elbow_pos,    e_ang)
+
     
     # Update Markers
-    place_actor(shoulder_actor, SHOULDER_POS, q_racket)
-    place_actor(elbow_actor, elbow_pos, q_racket)
-    place_actor(wrist_actor, wrist_pos, q_racket)
+    place_actor(shoulder_actor, SHOULDER_POS, None)
+    place_actor(elbow_actor, elbow_pos, None)
+    place_actor(wrist_actor, wrist_pos, None)
     
     # Update Racket Position
     place_actor(racket_actor, wrist_pos, q_racket)
 
     # Move to next frame
-    frame_index = (frame_index + 1) % num_frames
     plotter.update()
 
+## camera angle
+plotter.camera_position = [(2.5, 3.0, 1.6),   # where the camera is
+                           (0,  0.0, 1.0),   # what it looks at
+                           (0, 0, 1)]          # up direction
 # Start the loop
-# interval in milliseconds (10ms = 100 FPS)
-plotter.add_callback(update_scene, interval=10)
+# interval in milliseconds (16ms = roughly 60 FPS)
+plotter.add_callback(update_scene, interval=16)
 plotter.show()
 app = QApplication.instance() or QApplication(sys.argv)
 sys.exit(app.exec_())
