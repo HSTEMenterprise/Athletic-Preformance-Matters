@@ -10,8 +10,8 @@ SENSORS = {
     "wrist":    ("f6024b44-c65f-11f0-8de9-0242ac120002", "004dac4c-c660-11f0-8de9-0242ac120002"),
 }
 PACKET = struct.Struct("<4hI")      # 4 x int16 quaternion + uint32 device millis (12 bytes)
-# For testing with fewer sensors: list only the ones that are plugged in.
-ENABLED = ["elbow", "wrist"]          # e.g. shoulder is missing
+# For testing with fewer sensors: list only the ones that are working.
+ENABLED = ["shoulder", "elbow", "wrist"]          # e.g. shoulder is missing
 # A disabled sensor copies another sensor's orientation (or None = stays at its start pose)
 STAND_IN = {"shoulder": "elbow"}
 

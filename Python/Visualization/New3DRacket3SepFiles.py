@@ -446,6 +446,39 @@ capture_buf = None
 recording = False
 tick = 0
 
+Q_YAW = {n: quat_from_euler(0, 0, WORLD_YAW) for n in NAMES}   # replaces the single Q_YAW
+
+def apply_reference_one(raw, refs):
+    out = []
+    for q, n in zip(raw, NAMES):
+        d = q_mul(q, q_conj(refs[n]))
+        d = q_mul(q_mul(Q_YAW[n], d), q_conj(Q_YAW[n]))
+        out.append(q_normalize(q_mul(d, POSE[n])))
+    return tuple(out)
+
+def calibrate_yaw():
+    global Q_YAW
+    if refs is None:
+        print("WARN: press g first")
+        return
+    raw = hub.get_latest()
+    if raw is None:
+        return
+    new = {}
+    for q, n in zip(raw, NAMES):
+        d = q_mul(q, q_conj(refs[n]))
+        if d[0] < 0:
+            d = -d
+        ax, ay = d[1], d[2]
+        if np.hypot(ax, ay) < 0.3:
+            print(f"WARN: {n} didn't rotate enough, raise the whole arm straight up and hold")
+            return
+        new[n] = quat_from_euler(0, 0, np.arctan2(-1.0, 0.0) - np.arctan2(ay, ax))
+    Q_YAW = new
+    print("INFO: per-sensor yaw set")
+
+plotter.add_key_event('y', calibrate_yaw)
+
 ## function to start data capture
 def start_capture():
     global capture_buf
