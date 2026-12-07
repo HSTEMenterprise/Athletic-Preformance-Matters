@@ -1,3 +1,7 @@
+# Author: Sawyer
+# Last Updated: 12/7/26
+# Purpose: Visualizes data from the sensors
+
 import os
 import pyvista as pv
 import pyvistaqt as pvqt

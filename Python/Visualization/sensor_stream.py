@@ -1,3 +1,7 @@
+# Author: Sawyer
+# Last Updated: 12/7/26
+# Purpose: Collects and parses data from each sensor 
+
 import asyncio, csv, struct, threading, time
 import numpy as np
 from bleak import BleakClient, BleakScanner
